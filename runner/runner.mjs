@@ -27,6 +27,7 @@ const cleanEnv = Object.fromEntries(
 );
 cleanEnv.OPENSPEC_TELEMETRY = '0';
 cleanEnv.NG_CLI_ANALYTICS = 'false';
+cleanEnv.CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR = '1'; // a `cd` lasts for one command only
 // Let the agent call this project's own `openspec`. Windows spells the variable "Path".
 const pathKey = Object.keys(cleanEnv).find((k) => k.toUpperCase() === 'PATH');
 cleanEnv[pathKey] = path.join(WORKSPACE, 'node_modules', '.bin') + path.delimiter + cleanEnv[pathKey];
@@ -78,6 +79,8 @@ const NPM = path.join(path.dirname(process.execPath), 'node_modules', 'npm', 'bi
 const npm = (...args) => run(process.execPath, [NPM, ...args], { env: cleanEnv, timeout: 5 * 60 * 1000 });
 const openspec = (...args) => run(process.execPath, ['node_modules/@fission-ai/openspec/bin/openspec.js', ...args], { env: cleanEnv });
 const inWorkspace = (...parts) => path.join(WORKSPACE, ...parts);
+// Permission rules need a full path (E:\x -> //e/x). Relative ones break when the agent changes folder.
+const rulePath = (glob) => '/' + path.resolve(WORKSPACE).replace(/^([A-Za-z]):/, (_, d) => `/${d.toLowerCase()}`).replaceAll('\\', '/') + `/${glob}`;
 
 async function prepareWorkspace(branch) {
   if (!existsSync(inWorkspace('.git'))) {
@@ -154,7 +157,7 @@ async function runAgent(prompt, { edit, tests, onActivity, onStep }) {
     }
   };
   const allowed = ['Skill', 'Read', 'Glob', 'Grep',
-    ...edit.map((glob) => `Edit(${glob})`),
+    ...edit.map((glob) => `Edit(${rulePath(glob)})`),
     ...['list', 'show', 'status', 'instructions', 'context', 'validate', 'schemas', 'new change'].map((c) => `Bash(openspec ${c} *)`),
     ...(tests ? ['Bash(npm test)'] : [])];
   try {
