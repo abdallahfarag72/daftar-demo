@@ -18,6 +18,7 @@ rules:
   specs:
     - Cover the edge cases a reviewer would ask about, each as its own scenario.
   design:
+    - Always write this file, even for a small change.
     - Keep it under 150 words.
   tasks:
     - Use at most 5 tasks. Include tests in the task they belong to.

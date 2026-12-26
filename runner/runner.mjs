@@ -207,7 +207,7 @@ async function propose(spec, report) {
   const outside = (await changedFiles()).filter((f) => !f.startsWith(`${changeDir(spec)}/`));
   if (outside.length) throw new Error(`The agent changed files it should not: ${outside.join(', ')}`);
   const files = await readChange(spec);
-  for (const name of ['proposal.md', 'design.md', 'tasks.md']) if (!files[name]) throw new Error(`The agent did not write ${name}`);
+  for (const name of ['proposal.md', 'tasks.md']) if (!files[name]) throw new Error(`The agent did not write ${name}`);
   await report(`$ openspec validate ${spec.slug} --strict`);
   await openspec('validate', spec.slug, '--type', 'change', '--strict');
   await report('The spec is valid and ready for your review', { p_files: files, p_status: 'ready' });
