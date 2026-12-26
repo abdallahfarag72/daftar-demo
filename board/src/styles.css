@@ -1,0 +1,36 @@
+:root {
+  --ink: #14213d;
+  --muted: #56607a;
+  --line: #d9deea;
+  --page: #f3f5fa;
+  --card: #ffffff;
+  --accent: #1d4ed8;
+  --good: #166534;
+  --bad: #b42318;
+  color-scheme: light;
+  font: 18px/1.5 system-ui, 'Segoe UI', Tahoma, sans-serif;
+  color: var(--ink);
+  background: var(--page);
+}
+* { box-sizing: border-box; }
+body { margin: 0; }
+input, textarea, button { font: inherit; color: inherit; }
+input, textarea {
+  width: 100%;
+  padding: 10px 14px;
+  border: 1px solid #8a94ad;
+  border-radius: 10px;
+  background: #fff;
+}
+button {
+  min-height: 44px;
+  padding: 8px 18px;
+  border: 1px solid #8a94ad;
+  border-radius: 10px;
+  background: #fff;
+  cursor: pointer;
+}
+button.primary { border-color: var(--accent); background: var(--accent); color: #fff; font-weight: 600; }
+button:disabled { opacity: .55; cursor: default; }
+:focus-visible { outline: 3px solid #f59e0b; outline-offset: 2px; }
+.error { color: var(--bad); margin: 0; }

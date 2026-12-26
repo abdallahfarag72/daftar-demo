@@ -3,11 +3,16 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node --test \"playground/**/*.test.mjs\"",
+    "test": "npm test -w board",
     "runner": "node --env-file=runner/.env runner/runner.mjs",
-    "spec:check": "openspec validate --all --strict"
+    "spec:check": "openspec validate --all --strict",
+    "build": "npm run build -w board",
+    "start": "npm start -w board"
   },
   "devDependencies": {
     "@fission-ai/openspec": "2.4.2"
-  }
+  },
+  "workspaces": [
+    "board"
+  ]
 }

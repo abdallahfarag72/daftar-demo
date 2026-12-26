@@ -3,8 +3,11 @@ skillsScope: project
 
 context: |
   Demo project for a talk on spec-driven development.
-  Application code and its tests live in playground/ and nowhere else.
-  Plain JavaScript modules, no dependencies. Tests use node:test and run with `npm test`.
+  The product is a live question board: people in a session post questions from
+  their phones, and the host works through them on a projector.
+  It is an Angular app in board/src/app, with its tests beside it.
+  The database is fixed and already supports everything listed in board/API.md.
+  Read that file before writing a design. Never plan database changes.
   The owner reviews every artifact on a web page before any code is written,
   so keep them short and in plain English.
 

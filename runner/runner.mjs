@@ -10,15 +10,15 @@ import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
 
-const { SUPABASE_URL, SUPABASE_KEY, RUNNER_TOKEN, WORKSPACE, REPO_URL, GIT_NAME, GIT_EMAIL } = process.env;
-for (const [name, value] of Object.entries({ SUPABASE_URL, SUPABASE_KEY, RUNNER_TOKEN, WORKSPACE, REPO_URL, GIT_NAME, GIT_EMAIL })) {
+const { SUPABASE_URL, SUPABASE_KEY, RUNNER_TOKEN, WORKSPACE, REPO_URL, SITE_URL, GIT_NAME, GIT_EMAIL } = process.env;
+for (const [name, value] of Object.entries({ SUPABASE_URL, SUPABASE_KEY, RUNNER_TOKEN, WORKSPACE, REPO_URL, SITE_URL, GIT_NAME, GIT_EMAIL })) {
   if (!value) throw new Error(`${name} is missing from runner/.env`);
 }
 
 const POLL_MS = 3000;
 const AGENT_TIMEOUT_MS = 10 * 60 * 1000;
-const CODE_PATH = 'playground/';
-const REVIEW_CHECK_MS = 10_000;
+const CODE_PATH = 'board/src/';
+const REVIEW_CHECK_MS = 5_000;
 const ONCE = process.argv.includes('--once');
 
 // The agent and the tests it writes never see the runner's token or an API key.
@@ -26,6 +26,7 @@ const cleanEnv = Object.fromEntries(
   Object.entries(process.env).filter(([k]) => !/^(CLAUDE|ANTHROPIC|SUPABASE_|RUNNER_|GH_|GITHUB_)/.test(k)),
 );
 cleanEnv.OPENSPEC_TELEMETRY = '0';
+cleanEnv.NG_CLI_ANALYTICS = 'false';
 // Let the agent call this project's own `openspec`. Windows spells the variable "Path".
 const pathKey = Object.keys(cleanEnv).find((k) => k.toUpperCase() === 'PATH');
 cleanEnv[pathKey] = path.join(WORKSPACE, 'node_modules', '.bin') + path.delimiter + cleanEnv[pathKey];
@@ -73,7 +74,8 @@ function run(command, args, { input, onLine, timeout = 120_000, env = process.en
 
 // The repo is public, so never fall back to this computer's own Git name and email.
 const git = (...args) => run('git', ['-c', `user.name=${GIT_NAME}`, '-c', `user.email=${GIT_EMAIL}`, ...args]);
-const runTests = () => run(process.execPath, ['--test', 'playground/**/*.test.mjs'], { env: cleanEnv });
+const NPM = path.join(path.dirname(process.execPath), 'node_modules', 'npm', 'bin', 'npm-cli.js');
+const npm = (...args) => run(process.execPath, [NPM, ...args], { env: cleanEnv, timeout: 5 * 60 * 1000 });
 const openspec = (...args) => run(process.execPath, ['node_modules/@fission-ai/openspec/bin/openspec.js', ...args], { env: cleanEnv });
 const inWorkspace = (...parts) => path.join(WORKSPACE, ...parts);
 
@@ -89,9 +91,8 @@ async function prepareWorkspace(branch) {
   const lock = createHash('sha256').update(await readFile(inWorkspace('package-lock.json'))).digest('hex');
   const marker = inWorkspace('node_modules', '.daftar-lock');
   if (await readFile(marker, 'utf8').catch(() => '') !== lock) {
-    log('Installing OpenSpec in the workspace');
-    const npm = path.join(path.dirname(process.execPath), 'node_modules', 'npm', 'bin', 'npm-cli.js');
-    await run(process.execPath, [npm, 'ci', '--ignore-scripts', '--no-audit', '--no-fund'], { env: cleanEnv });
+    log('Installing packages in the workspace');
+    await npm('ci', '--ignore-scripts', '--no-audit', '--no-fund');
     await writeFile(marker, lock);
   }
 }
@@ -243,8 +244,8 @@ async function apply(spec, report) {
   if (outside.length) throw new Error(`The agent changed files it should not: ${outside.join(', ')}`);
   if (!code.length) throw new Error(`The agent changed no code. It said: ${summary}`);
 
-  await runTests();
-  await report('Runner checked the changes and the tests pass');
+  await Promise.all([npm('test'), npm('run', 'build')]);
+  await report('Runner checked the changes: the tests pass and the app builds');
   await report(`$ openspec archive ${spec.slug}`);
   await openspec('archive', spec.slug, '--yes');
   await openspec('validate', '--all', '--strict');
@@ -280,21 +281,41 @@ async function work(spec) {
   }
 }
 
-// Notice when the owner merges or closes a pull request on GitHub.
+// Follow pull requests after the build: merged on GitHub, then really online.
+const checkedAgainst = new Map(); // spec id -> the online commit it was last compared with
 async function checkReviews() {
-  const res = await fetch(`${SUPABASE_URL}/rest/v1/specs?select=id,title,pr_url&status=eq.in_review`, {
+  const res = await fetch(`${SUPABASE_URL}/rest/v1/specs?select=id,title,status,pr_url&status=in.(in_review,merged)`, {
     headers: { apikey: SUPABASE_KEY }, signal: AbortSignal.timeout(15_000),
   });
   if (!res.ok) throw new Error(`Reading reviews: ${res.status}`);
   for (const spec of await res.json()) {
-    const state = await run('gh', ['pr', 'view', spec.pr_url, '--json', 'state', '--jq', '.state']);
-    if (state === 'MERGED') await reporter(spec)('Owner merged the pull request', { p_status: 'merged' });
-    if (state === 'CLOSED') await reporter(spec)('The pull request was closed without merging', { p_status: 'failed' });
+    const pr = async (field) => run('gh', ['pr', 'view', spec.pr_url, '--json', field.split('.')[0], '--jq', `.${field}`]);
+    if (spec.status === 'in_review') {
+      const state = await pr('state');
+      if (state === 'MERGED') await reporter(spec)('Owner merged the pull request. Going live…', { p_status: 'merged' });
+      if (state === 'CLOSED') await reporter(spec)('The pull request was closed without merging', { p_status: 'failed' });
+      continue;
+    }
+    const online = await onlineCommit();
+    if (!online || checkedAgainst.get(spec.id) === online) continue;
+    const repo = new URL(spec.pr_url).pathname.split('/').slice(1, 3).join('/');
+    const position = await run('gh', ['api', `repos/${repo}/compare/${await pr('mergeCommit.oid')}...${online}`, '--jq', '.status']);
+    checkedAgainst.set(spec.id, online);
+    if (['identical', 'ahead'].includes(position)) await reporter(spec)('The change is live', { p_status: 'live' });
   }
+}
+
+// The deployment writes the commit it was built from into version.json.
+async function onlineCommit() {
+  const res = await fetch(`${SITE_URL}/version.json?t=${Date.now()}`, { signal: AbortSignal.timeout(15_000) });
+  if (!res.ok) return null;
+  const { commit } = await res.json();
+  return /^[0-9a-f]{40}$/.test(commit) ? commit : null;
 }
 
 await mkdir(WORKSPACE, { recursive: true });
 await rpc('release_stuck', {});
+await prepareWorkspace('idle'); // install packages now, not during the first job
 log('Runner is watching Daftar. Press Ctrl+C to stop.');
 let nextReviewCheck = 0;
 for (;;) {

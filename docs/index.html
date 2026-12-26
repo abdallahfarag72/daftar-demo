@@ -29,7 +29,7 @@
 </style>
 </head>
 <body>
-<header><h1>Daftar دفتر</h1><button id="signout" hidden>Sign out</button></header>
+<header><h1>Daftar دفتر</h1><a href="board/" target="_blank">Open the app</a><button id="signout" hidden>Sign out</button></header>
 <p id="error" role="alert"></p>
 <form id="signin">
   <input name="email" type="email" placeholder="Email" aria-label="Email" autocomplete="username" required>
@@ -49,7 +49,7 @@ const KEY = 'sb_publishable_5F7wCwWXFJRxvpwwEveJrw_BtJDsXtj';
 const LABELS = {
   draft: 'Idea', spec_queued: 'Waiting for the agent to write the spec', writing: 'Agent is writing the spec',
   ready: 'Spec is ready for your review', approved: 'Approved, waiting for the agent', building: 'Agent is building',
-  in_review: 'Pull request is ready for review', merged: 'Merged', failed: 'Failed',
+  in_review: 'Pull request is ready for review', merged: 'Merged, going live', live: 'Live', failed: 'Failed',
 };
 const $ = (id) => document.getElementById(id);
 let token = sessionStorage.getItem('token');
