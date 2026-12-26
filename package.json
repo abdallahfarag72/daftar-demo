@@ -7,7 +7,8 @@
     "runner": "node --env-file=runner/.env runner/runner.mjs",
     "spec:check": "openspec validate --all --strict",
     "build": "npm run build -w board",
-    "start": "npm start -w board"
+    "start": "npm start -w board",
+    "demo:reset": "node --env-file=runner/.env runner/reset.mjs"
   },
   "devDependencies": {
     "@fission-ai/openspec": "2.4.2"
