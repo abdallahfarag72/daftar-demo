@@ -2,6 +2,7 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { Api } from './api';
 import { App } from './app';
 import { FakeApi, question } from './fake-api';
+import { Questions } from './questions';
 
 describe('Question board', () => {
   let api: FakeApi;
@@ -26,7 +27,10 @@ describe('Question board', () => {
     api = new FakeApi();
     TestBed.configureTestingModule({ providers: [{ provide: Api, useValue: api }] });
   });
-  afterEach(() => (location.hash = ''));
+  afterEach(() => {
+    location.hash = '';
+    vi.useRealTimers();
+  });
 
   it('invites the first question when the board is empty', async () => {
     await open();
@@ -42,6 +46,72 @@ describe('Question board', () => {
     await open();
     expect(texts('.body')).toEqual(['middle', 'oldest', 'newest']);
     expect(texts('.badge')).toEqual(['Answered']);
+  });
+
+  it('counts only the open questions', async () => {
+    api.questions = [question({ id: '3', answered: true }), question({ id: '2' }), question({ id: '1' })];
+    await open();
+    expect(texts('.count')).toEqual(['2 open questions']);
+  });
+
+  it('uses the singular for one open question', async () => {
+    api.questions = [question()];
+    await open();
+    expect(texts('.count')).toEqual(['1 open question']);
+  });
+
+  it('shows zero open questions on an empty board', async () => {
+    await open();
+    expect(texts('.count')).toEqual(['0 open questions']);
+  });
+
+  it('shows zero open questions when all are answered', async () => {
+    api.questions = [question({ id: '2', answered: true }), question({ id: '1', answered: true })];
+    await open();
+    expect(texts('.count')).toEqual(['0 open questions']);
+  });
+
+  it('updates the number within a few seconds as the board changes', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    await open();
+    async function countAfterRefresh(questions: FakeApi['questions']): Promise<string[]> {
+      api.questions = questions;
+      await vi.advanceTimersByTimeAsync(3000);
+      await fixture.whenStable();
+      return texts('.count');
+    }
+    const first = question({ id: '1' });
+    const second = question({ id: '2' });
+    // asked, answered, reopened, hidden, cleared
+    expect(await countAfterRefresh([second, first])).toEqual(['2 open questions']);
+    expect(await countAfterRefresh([second, { ...first, answered: true }])).toEqual(['1 open question']);
+    expect(await countAfterRefresh([second, first])).toEqual(['2 open questions']);
+    expect(await countAfterRefresh([first])).toEqual(['1 open question']);
+    expect(await countAfterRefresh([])).toEqual(['0 open questions']);
+  });
+
+  it('shows no number while the questions are loading', async () => {
+    api.call = () => new Promise(() => {});
+    await open();
+    expect(texts('.empty')).toEqual(['Loading questions…']);
+    expect(texts('.count')).toEqual([]);
+  });
+
+  it('shows no number when the first load fails', async () => {
+    api.failWith = 'No connection.';
+    await open();
+    expect(texts('.error')).toEqual(['No connection.']);
+    expect(texts('.count')).toEqual([]);
+  });
+
+  it('keeps the last number when a later refresh fails', async () => {
+    api.questions = [question()];
+    await open();
+    api.failWith = 'No connection.';
+    await TestBed.inject(Questions).refresh();
+    await fixture.whenStable();
+    expect(texts('.error')).toEqual(['No connection.']);
+    expect(texts('.count')).toEqual(['1 open question']);
   });
 
   it('shows Anonymous when no name was given', async () => {
