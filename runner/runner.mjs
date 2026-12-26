@@ -7,8 +7,8 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
 
-const { SUPABASE_URL, SUPABASE_KEY, RUNNER_TOKEN, WORKSPACE, REPO_URL } = process.env;
-for (const [name, value] of Object.entries({ SUPABASE_URL, SUPABASE_KEY, RUNNER_TOKEN, WORKSPACE, REPO_URL })) {
+const { SUPABASE_URL, SUPABASE_KEY, RUNNER_TOKEN, WORKSPACE, REPO_URL, GIT_NAME, GIT_EMAIL } = process.env;
+for (const [name, value] of Object.entries({ SUPABASE_URL, SUPABASE_KEY, RUNNER_TOKEN, WORKSPACE, REPO_URL, GIT_NAME, GIT_EMAIL })) {
   if (!value) throw new Error(`${name} is missing from runner/.env`);
 }
 
@@ -63,7 +63,8 @@ function run(command, args, { input, onLine, timeout = 120_000, env = process.en
   });
 }
 
-const git = (...args) => run('git', args);
+// The repo is public, so never fall back to this computer's own Git name and email.
+const git = (...args) => run('git', ['-c', `user.name=${GIT_NAME}`, '-c', `user.email=${GIT_EMAIL}`, ...args]);
 const runTests = () => run(process.execPath, ['--test', 'playground/**/*.test.mjs'], { env: cleanEnv });
 
 async function prepareWorkspace(branch) {
@@ -88,7 +89,7 @@ async function runAgent(specPath, report) {
       if (part.type !== 'tool_use') continue;
       const file = part.input.file_path && path.basename(part.input.file_path);
       if (['Write', 'Edit'].includes(part.name)) pending.push(report(`Agent is editing ${file}`));
-      if (part.name === 'Bash') pending.push(report('Agent is running the tests'));
+      if (part.name === 'Bash' && part.input.command?.trim() === 'npm test') pending.push(report('Agent is running the tests'));
     }
   };
   await run('claude', [
