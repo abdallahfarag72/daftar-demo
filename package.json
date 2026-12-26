@@ -1,0 +1,9 @@
+{
+  "name": "daftar-demo",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test \"playground/**/*.test.mjs\"",
+    "runner": "node --env-file=runner/.env runner/runner.mjs"
+  }
+}

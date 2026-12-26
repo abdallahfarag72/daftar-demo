@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Daftar</title>
+<style>
+  :root { color-scheme: light dark; font: 17px/1.5 system-ui, sans-serif; }
+  body { max-width: 760px; margin: 0 auto; padding: 24px 16px; }
+  header { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+  article { border: 1px solid #8886; border-radius: 10px; padding: 16px; margin: 16px 0; }
+  h2 { margin: 0 0 4px; font-size: 1.2rem; }
+  pre { white-space: pre-wrap; font: inherit; }
+  form { display: grid; gap: 8px; margin: 16px 0; }
+  input, textarea, button { font: inherit; padding: 8px 12px; border-radius: 6px; border: 1px solid #888; }
+  button { cursor: pointer; }
+  .status { font-weight: 600; }
+  #error { color: #d33; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<header><h1>Daftar دفتر</h1><button id="signout" hidden>Sign out</button></header>
+<p id="error" role="alert"></p>
+<form id="signin">
+  <input name="email" type="email" placeholder="Email" aria-label="Email" autocomplete="username" required>
+  <input name="password" type="password" placeholder="Password" aria-label="Password" autocomplete="current-password" required>
+  <button>Owner sign in</button>
+</form>
+<form id="draft" hidden>
+  <input name="title" placeholder="Title" aria-label="Title" maxlength="120" required>
+  <textarea name="body" rows="8" placeholder="What should happen, and how will we know?" aria-label="Spec" required></textarea>
+  <button>Save draft</button>
+</form>
+<main id="specs"></main>
+<script type="module">
+const local = ['localhost', '127.0.0.1'].includes(location.hostname) && new URLSearchParams(location.search).get('api');
+const API = local || 'https://kbcljgdmlmghjkayjoed.supabase.co';
+const KEY = 'sb_publishable_5F7wCwWXFJRxvpwwEveJrw_BtJDsXtj';
+const LABELS = { draft: 'Draft', approved: 'Approved', building: 'Building', in_review: 'In review', live: 'Live', failed: 'Failed' };
+const $ = (id) => document.getElementById(id);
+let token = sessionStorage.getItem('token');
+let last = '';
+
+function setToken(value) {
+  token = value;
+  if (value) sessionStorage.setItem('token', value); else sessionStorage.removeItem('token');
+  $('signin').hidden = !!value;
+  $('draft').hidden = $('signout').hidden = !value;
+  last = '';
+}
+
+async function api(path, body) {
+  const headers = { apikey: KEY, 'Content-Type': 'application/json' };
+  if (token) headers.Authorization = `Bearer ${token}`;
+  const res = await fetch(API + path, { method: body ? 'POST' : 'GET', headers, body: body && JSON.stringify(body) });
+  const text = await res.text();
+  const data = text ? JSON.parse(text) : null;
+  if (res.status === 401 && token) { setToken(null); throw new Error('Please sign in again.'); }
+  if (!res.ok) throw new Error(data?.message || data?.msg || `Request failed (${res.status})`);
+  return data;
+}
+
+function el(tag, text, className) {
+  const node = document.createElement(tag);
+  if (text) node.textContent = text;
+  if (className) node.className = className;
+  return node;
+}
+
+async function refresh() {
+  const specs = await api('/rest/v1/specs?select=*,spec_events(id,message,created_at)&order=created_at.desc&spec_events.order=id');
+  const now = JSON.stringify([specs, !!token]);
+  if (now === last) return;
+  last = now;
+  $('specs').replaceChildren(...specs.map((spec) => {
+    const card = el('article');
+    card.append(el('h2', spec.title), el('div', LABELS[spec.status], 'status'), el('pre', spec.body));
+    if (spec.spec_events.length) {
+      const list = el('ol');
+      list.append(...spec.spec_events.map((e) => el('li', `${new Date(e.created_at).toLocaleTimeString()} · ${e.message}`)));
+      card.append(list);
+    }
+    if (spec.pr_url?.startsWith('https://github.com/')) {
+      const link = el('a', 'Open the pull request');
+      link.href = spec.pr_url; link.target = '_blank'; link.rel = 'noopener';
+      card.append(link);
+    }
+    if (token && ['draft', 'failed'].includes(spec.status)) {
+      const button = el('button', spec.status === 'draft' ? 'Approve' : 'Try again');
+      button.onclick = () => { button.disabled = true; act(() => api('/rest/v1/rpc/approve_spec', { p_id: spec.id })).finally(() => (button.disabled = false)); };
+      card.append(button);
+    }
+    return card;
+  }));
+}
+
+async function act(fn) {
+  $('error').textContent = '';
+  try { await fn(); await refresh(); } catch (e) { $('error').textContent = e.message; }
+}
+
+$('signin').onsubmit = (e) => { e.preventDefault(); const form = e.target; act(async () => {
+  const session = await api('/auth/v1/token?grant_type=password', { email: form.email.value, password: form.password.value });
+  setToken(session.access_token); form.reset();
+}); };
+$('draft').onsubmit = (e) => { e.preventDefault(); const form = e.target; act(async () => {
+  const slug = form.title.value.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 60).replace(/^-|-$/g, '');
+  if (!slug) throw new Error('Use some English letters or numbers in the title.');
+  await api('/rest/v1/rpc/save_draft', { p_slug: slug, p_title: form.title.value, p_body: form.body.value });
+  form.reset();
+}); };
+$('signout').onclick = () => { setToken(null); act(refresh); };
+
+setToken(token);
+await act(refresh);
+setInterval(() => refresh().catch((e) => ($('error').textContent = e.message)), 2000);
+</script>
+</body>
+</html>
