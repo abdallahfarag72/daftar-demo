@@ -6,7 +6,7 @@
 <title>Daftar</title>
 <style>
   :root { color-scheme: light dark; font: 17px/1.5 system-ui, sans-serif; }
-  body { max-width: 760px; margin: 0 auto; padding: 24px 16px; }
+  body { max-width: 860px; margin: 0 auto; padding: 24px 16px; }
   header { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
   article { border: 1px solid #8886; border-radius: 10px; padding: 16px; margin: 16px 0; }
   h2 { margin: 0 0 4px; font-size: 1.2rem; }
@@ -15,6 +15,15 @@
   input, textarea, button { font: inherit; padding: 8px 12px; border-radius: 6px; border: 1px solid #888; }
   button { cursor: pointer; }
   .status { font-weight: 600; }
+  .tabs { display: flex; flex-wrap: wrap; gap: 6px; margin: 12px 0; }
+  .tabs button[aria-pressed=true] { background: #2563eb; color: #fff; border-color: #2563eb; }
+  .doc { border: 1px solid #8886; border-radius: 8px; padding: 4px 16px; overflow-wrap: anywhere; }
+  .doc h3 { margin: 16px 0 4px; } .doc h4 { margin: 14px 0 4px; } .doc h5 { margin: 12px 0 4px; font-size: 1rem; }
+  .doc p { margin: 6px 0; white-space: pre-wrap; } .doc .item { padding-left: 1.4em; text-indent: -1.1em; }
+  .doc pre, code { font-family: ui-monospace, Consolas, monospace; font-size: .92em; }
+  .timeline { max-height: 320px; overflow: auto; padding-left: 0; list-style: none; }
+  .timeline .cmd { font-family: ui-monospace, Consolas, monospace; font-size: .9em; }
+  .actions { display: grid; gap: 8px; margin-top: 12px; }
   #error { color: #d33; }
   [hidden] { display: none !important; }
 </style>
@@ -29,18 +38,24 @@
 </form>
 <form id="draft" hidden>
   <input name="title" placeholder="Title" aria-label="Title" maxlength="120" required>
-  <textarea name="body" rows="8" placeholder="What should happen, and how will we know?" aria-label="Spec" required></textarea>
-  <button>Save draft</button>
+  <textarea name="body" rows="8" placeholder="What do you want, in your own words?" aria-label="Idea" required></textarea>
+  <button>Save idea</button>
 </form>
 <main id="specs"></main>
 <script type="module">
 const local = ['localhost', '127.0.0.1'].includes(location.hostname) && new URLSearchParams(location.search).get('api');
 const API = local || 'https://kbcljgdmlmghjkayjoed.supabase.co';
 const KEY = 'sb_publishable_5F7wCwWXFJRxvpwwEveJrw_BtJDsXtj';
-const LABELS = { draft: 'Draft', approved: 'Approved', building: 'Building', in_review: 'In review', live: 'Live', failed: 'Failed' };
+const LABELS = {
+  draft: 'Idea', spec_queued: 'Waiting for the agent to write the spec', writing: 'Agent is writing the spec',
+  ready: 'Spec is ready for your review', approved: 'Approved, waiting for the agent', building: 'Agent is building',
+  in_review: 'Pull request is ready for review', merged: 'Merged', failed: 'Failed',
+};
 const $ = (id) => document.getElementById(id);
 let token = sessionStorage.getItem('token');
 let last = '';
+const openTab = {};   // spec id -> chosen tab
+const comments = {};  // spec id -> change request being typed
 
 function setToken(value) {
   token = value;
@@ -68,31 +83,117 @@ function el(tag, text, className) {
   return node;
 }
 
-async function refresh() {
+// Shows `code` and **bold** as elements. Text is never treated as HTML.
+function inline(node, text) {
+  for (const part of text.split(/(`[^`]+`|\*\*[^*]+\*\*)/)) {
+    if (/^`.+`$/.test(part)) node.append(el('code', part.slice(1, -1)));
+    else if (/^\*\*.+\*\*$/.test(part)) node.append(el('strong', part.slice(2, -2)));
+    else node.append(part);
+  }
+  return node;
+}
+
+function markdown(text) {
+  const doc = el('div', '', 'doc');
+  let paragraph = null, code = null;
+  for (const line of text.replace(/<!--[\s\S]*?-->/g, '').split('\n')) {
+    if (line.startsWith('```')) { if (code) code = null; else doc.append(code = el('pre')); paragraph = null; continue; }
+    if (code) { code.append(line + '\n'); continue; }
+    const heading = line.match(/^(#{1,6}) (.*)/);
+    const item = line.match(/^(\s*)(?:[-*]|\d+\.) (?:\[(.)\] )?(.*)/);
+    if (!line.trim()) paragraph = null;
+    else if (heading) { doc.append(inline(el(['h3', 'h3', 'h4', 'h5', 'h5', 'h5'][heading[1].length - 1]), heading[2])); paragraph = null; }
+    else if (item) {
+      const mark = item[2] === undefined ? '• ' : item[2].toLowerCase() === 'x' ? '✅ ' : '⬜ ';
+      paragraph = inline(el('p', mark, 'item'), item[3]);
+      doc.append(paragraph);
+    } else if (paragraph) inline(paragraph, ' ' + line.trim());
+    else doc.append(paragraph = inline(el('p'), line));
+  }
+  return doc;
+}
+
+function button(label, onclick) {
+  const node = el('button', label);
+  node.type = 'button';
+  node.onclick = () => { node.disabled = true; Promise.resolve(onclick()).finally(() => (node.disabled = false)); };
+  return node;
+}
+
+const TAB_NAMES = { 'proposal.md': 'Proposal', 'design.md': 'Design', 'tasks.md': 'Tasks' };
+function tabsFor(spec) {
+  const files = { ...spec.files, ...(spec.tasks_live && { 'tasks.md': spec.tasks_live }) };
+  const order = (n) => (n === 'proposal.md' ? 0 : n.startsWith('specs/') ? 1 : n === 'design.md' ? 2 : 3);
+  const tabs = [['idea', 'Your idea', spec.body]];
+  for (const name of Object.keys(files).sort((a, b) => order(a) - order(b) || a.localeCompare(b))) {
+    tabs.push([name, TAB_NAMES[name] ?? `Requirements: ${name.replace(/^specs\//, '').replace(/\/spec\.md$/, '')}`, files[name]]);
+  }
+  return tabs;
+}
+
+function specCard(spec) {
+  const card = el('article');
+  const rpc = (name, args) => act(() => api(`/rest/v1/rpc/${name}`, { p_id: spec.id, ...args }));
+  card.append(el('h2', spec.title), el('div', LABELS[spec.status] + (spec.version ? ` · version ${spec.version}` : ''), 'status'));
+
+  const tabs = tabsFor(spec);
+  const fallback = spec.status === 'building' && spec.tasks_live ? 'tasks.md' : tabs[1]?.[0] ?? 'idea';
+  const chosen = tabs.find(([id]) => id === (openTab[spec.id] ?? fallback)) ?? tabs[0];
+  if (tabs.length > 1) {
+    const bar = el('div', '', 'tabs');
+    bar.append(...tabs.map(([id, label]) => {
+      const tab = button(label, () => { openTab[spec.id] = id; last = ''; return act(() => {}); });
+      tab.setAttribute('aria-pressed', id === chosen[0]);
+      return tab;
+    }));
+    card.append(bar);
+  }
+  card.append(markdown(chosen[2]));
+
+  if (token) {
+    const actions = el('div', '', 'actions');
+    if (spec.status === 'draft') actions.append(button('Write the spec', () => rpc('request_spec')));
+    if (spec.status === 'failed') actions.append(button('Try again', () => rpc('retry_spec')));
+    if (spec.status === 'ready') {
+      const box = el('textarea');
+      box.rows = 3; box.placeholder = 'What should change?'; box.setAttribute('aria-label', 'Change request');
+      box.value = comments[spec.id] ?? '';
+      box.oninput = () => (comments[spec.id] = box.value);
+      actions.append(
+        button(`Approve version ${spec.version}`, () => rpc('approve_spec', { p_version: spec.version })),
+        box,
+        button('Request changes', () => act(async () => {
+          await api('/rest/v1/rpc/request_changes', { p_id: spec.id, p_feedback: box.value });
+          delete comments[spec.id];
+        })),
+      );
+    }
+    card.append(actions);
+  }
+  if (spec.pr_url?.startsWith('https://github.com/')) {
+    const link = el('a', 'Open the pull request');
+    link.href = spec.pr_url; link.target = '_blank'; link.rel = 'noopener';
+    card.append(link);
+  }
+  if (spec.spec_events.length) {
+    const list = el('ol', '', 'timeline');
+    list.append(...spec.spec_events.map((e) =>
+      el('li', `${new Date(e.created_at).toLocaleTimeString()} · ${e.message}`, e.message.startsWith('$ ') ? 'cmd' : '')));
+    card.append(list);
+  }
+  return card;
+}
+
+async function refresh(background = false) {
+  // Don't redraw under someone who is typing a change request.
+  if (background && document.activeElement?.closest('#specs textarea')) return;
   const specs = await api('/rest/v1/specs?select=*,spec_events(id,message,created_at)&order=created_at.desc&spec_events.order=id');
+  if (background && document.activeElement?.closest('#specs textarea')) return;
   const now = JSON.stringify([specs, !!token]);
   if (now === last) return;
   last = now;
-  $('specs').replaceChildren(...specs.map((spec) => {
-    const card = el('article');
-    card.append(el('h2', spec.title), el('div', LABELS[spec.status], 'status'), el('pre', spec.body));
-    if (spec.spec_events.length) {
-      const list = el('ol');
-      list.append(...spec.spec_events.map((e) => el('li', `${new Date(e.created_at).toLocaleTimeString()} · ${e.message}`)));
-      card.append(list);
-    }
-    if (spec.pr_url?.startsWith('https://github.com/')) {
-      const link = el('a', 'Open the pull request');
-      link.href = spec.pr_url; link.target = '_blank'; link.rel = 'noopener';
-      card.append(link);
-    }
-    if (token && ['draft', 'failed'].includes(spec.status)) {
-      const button = el('button', spec.status === 'draft' ? 'Approve' : 'Try again');
-      button.onclick = () => { button.disabled = true; act(() => api('/rest/v1/rpc/approve_spec', { p_id: spec.id })).finally(() => (button.disabled = false)); };
-      card.append(button);
-    }
-    return card;
-  }));
+  $('specs').replaceChildren(...specs.map(specCard));
+  for (const list of document.querySelectorAll('.timeline')) list.scrollTop = list.scrollHeight;
 }
 
 async function act(fn) {
@@ -110,11 +211,11 @@ $('draft').onsubmit = (e) => { e.preventDefault(); const form = e.target; act(as
   await api('/rest/v1/rpc/save_draft', { p_slug: slug, p_title: form.title.value, p_body: form.body.value });
   form.reset();
 }); };
-$('signout').onclick = () => { setToken(null); act(refresh); };
+$('signout').onclick = () => { setToken(null); act(() => {}); };
 
 setToken(token);
-await act(refresh);
-setInterval(() => refresh().catch((e) => ($('error').textContent = e.message)), 2000);
+await act(() => {});
+setInterval(() => refresh(true).catch((e) => ($('error').textContent = e.message)), 2000);
 </script>
 </body>
 </html>

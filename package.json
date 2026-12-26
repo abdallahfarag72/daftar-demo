@@ -4,6 +4,10 @@
   "type": "module",
   "scripts": {
     "test": "node --test \"playground/**/*.test.mjs\"",
-    "runner": "node --env-file=runner/.env runner/runner.mjs"
+    "runner": "node --env-file=runner/.env runner/runner.mjs",
+    "spec:check": "openspec validate --all --strict"
+  },
+  "devDependencies": {
+    "@fission-ai/openspec": "2.4.2"
   }
 }

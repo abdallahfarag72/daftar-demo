@@ -1,8 +1,14 @@
 # Rules for the agent
 
-- Build exactly what the approved spec says. Do not add extra behaviour.
-- Never edit files in `specs/`. They are the approved text.
-- Only change files in `playground/`.
-- Cover every acceptance criterion with a test, then run `npm test`.
-- Do not use git. The runner commits, pushes and opens the pull request.
-- If the spec is unclear or contradicts itself, stop and say so instead of guessing.
+You run unattended. Nobody can answer questions during a run.
+
+- Application code and tests live in `playground/`. Do not change anything else,
+  except the files of the OpenSpec change you were given.
+- While proposing, write only planning files. Where the idea leaves something open,
+  choose the simplest sensible answer and list it under "Assumptions" in the proposal.
+- While applying, build exactly what the approved files say. In them, change only the
+  checkboxes in `tasks.md`, ticking each task as soon as it is done.
+- Cover every scenario with a test, and run the tests with exactly `npm test`.
+- If the approved files contradict each other, stop and say so.
+- Run one plain command at a time: no `cd`, pipes, redirects or `&&`.
+- Do not use git or archive the change. The runner does both.

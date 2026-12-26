@@ -1,0 +1,21 @@
+schema: spec-driven
+skillsScope: project
+
+context: |
+  Demo project for a talk on spec-driven development.
+  Application code and its tests live in playground/ and nowhere else.
+  Plain JavaScript modules, no dependencies. Tests use node:test and run with `npm test`.
+  The owner reviews every artifact on a web page before any code is written,
+  so keep them short and in plain English.
+
+rules:
+  proposal:
+    - Keep it under 200 words.
+    - Add an "## Assumptions" section listing every decision the idea left open and what you chose. Write "None" if there were none.
+  specs:
+    - Cover the edge cases a reviewer would ask about, each as its own scenario.
+  design:
+    - Keep it under 150 words.
+  tasks:
+    - Use at most 5 tasks. Include tests in the task they belong to.
+    - Do not add tasks for git, pull requests, archiving or deployment. The runner does those.
