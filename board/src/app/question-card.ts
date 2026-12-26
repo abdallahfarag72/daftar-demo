@@ -15,6 +15,15 @@ import { Question, Questions } from './questions';
           <span class="badge">Answered</span>
         }
       </p>
+      <button
+        type="button"
+        class="vote"
+        [attr.aria-pressed]="question().voted"
+        [disabled]="saving() || question().answered || question().mine"
+        (click)="vote()"
+      >
+        Upvote <span class="votes">{{ question().votes }}</span>
+      </button>
       @if (api.isHost()) {
         <div class="host">
           <button type="button" (click)="run(questions.setAnswered(question(), !question().answered))">
@@ -34,6 +43,9 @@ import { Question, Questions } from './questions';
     .meta { margin: 6px 0 0; color: var(--muted); font-size: .9rem; }
     .answered .body { color: var(--muted); }
     .badge { margin-inline-start: 8px; padding: 2px 10px; border-radius: 99px; background: #dcfce7; color: var(--good); font-weight: 600; }
+    .vote { margin-top: 12px; }
+    .vote[aria-pressed='true'] { border-color: var(--accent); background: var(--accent); color: #fff; }
+    .votes { margin-inline-start: 6px; font-weight: 700; }
     .host { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
   `,
 })
@@ -41,7 +53,15 @@ export class QuestionCard {
   protected readonly api = inject(Api);
   protected readonly questions = inject(Questions);
   protected readonly error = signal('');
+  protected readonly saving = signal(false);
   readonly question = input.required<Question>();
+
+  protected async vote(): Promise<void> {
+    if (this.saving()) return; // a second press can arrive before the button is disabled
+    this.saving.set(true);
+    await this.run(this.questions.setVoted(this.question(), !this.question().voted));
+    this.saving.set(false);
+  }
 
   protected async run(action: Promise<void>): Promise<void> {
     this.error.set('');

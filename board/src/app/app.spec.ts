@@ -114,6 +114,35 @@ describe('Question board', () => {
     expect(texts('.count')).toEqual(['1 open question']);
   });
 
+  it('puts the most votes first in each group, and the newer one first when equal', async () => {
+    api.questions = [
+      question({ id: '5', body: 'answered, few', answered: true, votes: 1 }),
+      question({ id: '4', body: 'newer tie', votes: 2 }),
+      question({ id: '3', body: 'answered, many', answered: true, votes: 9 }),
+      question({ id: '2', body: 'older tie', votes: 2 }),
+      question({ id: '1', body: 'most voted', votes: 7 }),
+    ];
+    await open();
+    expect(texts('.body')).toEqual(['most voted', 'newer tie', 'older tie', 'answered, many', 'answered, few']);
+  });
+
+  it('updates counts and order when other people vote, without a reload', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    try {
+      api.questions = [question({ id: '2', body: 'first', votes: 1 }), question({ id: '1', body: 'second' })];
+      await open();
+      expect(texts('.body')).toEqual(['first', 'second']);
+      api.questions = [question({ id: '2', body: 'first', votes: 1 }), question({ id: '1', body: 'second', votes: 3 })];
+      vi.advanceTimersByTime(3000);
+      await new Promise((resolve) => setTimeout(resolve));
+      await fixture.whenStable();
+      expect(texts('.body')).toEqual(['second', 'first']);
+      expect(texts('.votes')).toEqual(['3', '1']);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('shows Anonymous when no name was given', async () => {
     api.questions = [question({ author: null })];
     await open();
@@ -146,6 +175,91 @@ describe('Question board', () => {
     await fixture.whenStable();
     expect(page.querySelector('app-ask-form .error')!.textContent).toBe('Please wait a minute before asking again.');
     expect(page.querySelector('textarea')!.value).toBe('Hello?');
+  });
+
+  const voteButton = () => page.querySelector<HTMLButtonElement>('button.vote')!;
+  const voteCall = (voted: boolean) => ({
+    name: 'set_vote',
+    args: { p_device: expect.any(String), p_question: 'q1', p_voted: voted },
+  });
+  async function press(): Promise<void> {
+    voteButton().click();
+    await fixture.whenStable();
+  }
+
+  it('adds a vote and shows that this device voted', async () => {
+    api.questions = [question({ votes: 2 })];
+    await open();
+    expect(voteButton().getAttribute('aria-pressed')).toBe('false');
+    api.onVote = () => (api.questions = [question({ votes: 3, voted: true })]);
+    await press();
+    expect(api.calls).toEqual([voteCall(true)]);
+    expect(texts('.votes')).toEqual(['3']);
+    expect(voteButton().getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('takes a vote back', async () => {
+    api.questions = [question({ votes: 3, voted: true })];
+    await open();
+    api.onVote = () => (api.questions = [question({ votes: 2 })]);
+    await press();
+    expect(api.calls).toEqual([voteCall(false)]);
+    expect(texts('.votes')).toEqual(['2']);
+    expect(voteButton().getAttribute('aria-pressed')).toBe('false');
+  });
+
+  it('shows an earlier vote when the board is opened again', async () => {
+    api.questions = [question({ votes: 1, voted: true })];
+    await open();
+    expect(voteButton().getAttribute('aria-pressed')).toBe('true');
+    expect(voteButton().disabled).toBe(false);
+  });
+
+  it('shows the count of your own question but does not let you vote', async () => {
+    api.questions = [question({ votes: 4, mine: true })];
+    await open();
+    expect(texts('.votes')).toEqual(['4']);
+    expect(voteButton().disabled).toBe(true);
+    await press();
+    expect(api.calls).toEqual([]);
+  });
+
+  it('keeps the count of an answered question and stops voting', async () => {
+    api.questions = [question({ votes: 5, answered: true })];
+    await open();
+    expect(texts('.votes')).toEqual(['5']);
+    expect(voteButton().disabled).toBe(true);
+    await press();
+    expect(api.calls).toEqual([]);
+  });
+
+  it('sends nothing more when pressed again while saving', async () => {
+    api.questions = [question()];
+    await open();
+    let finish!: () => void;
+    api.hold = new Promise<void>((resolve) => (finish = resolve));
+    voteButton().click();
+    voteButton().click();
+    await new Promise((resolve) => setTimeout(resolve));
+    fixture.detectChanges();
+    expect(voteButton().disabled).toBe(true);
+    voteButton().click();
+    finish();
+    await new Promise((resolve) => setTimeout(resolve));
+    await fixture.whenStable();
+    expect(api.calls).toEqual([voteCall(true)]);
+    expect(voteButton().disabled).toBe(false);
+  });
+
+  it('explains a failed vote on that question and leaves it as it was', async () => {
+    api.questions = [question({ votes: 2 })];
+    await open();
+    api.failWith = 'No connection. Trying again.';
+    await press();
+    expect(texts('app-question-card .error')).toEqual(['No connection. Trying again.']);
+    expect(texts('.votes')).toEqual(['2']);
+    expect(voteButton().getAttribute('aria-pressed')).toBe('false');
+    expect(voteButton().disabled).toBe(false);
   });
 
   it('hides host actions from the audience', async () => {
