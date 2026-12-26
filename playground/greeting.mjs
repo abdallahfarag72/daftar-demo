@@ -1,3 +1,3 @@
 export function greet(name) {
-  return `Hello, ${name}!`;
+  return /^ *$/.test(name) ? 'Hello, guest!' : `Hello, ${name}!`;
 }
