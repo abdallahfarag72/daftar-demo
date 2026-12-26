@@ -22,6 +22,9 @@ const REFRESH_MS = 3000;
       @if (questions.error()) {
         <p class="error" role="status">{{ questions.error() }}</p>
       }
+      @if (questions.loaded()) {
+        <p class="count">{{ openCount() }} open {{ openCount() === 1 ? 'question' : 'questions' }}</p>
+      }
       <section aria-label="Questions">
         @for (question of sorted(); track question.id) {
           <app-question-card [question]="question" />
@@ -35,6 +38,7 @@ const REFRESH_MS = 3000;
     main { display: grid; gap: 20px; max-width: 760px; margin: 0 auto; padding: 32px 16px 64px; }
     h1 { margin: 0; font-size: 2.2rem; line-height: 1.15; }
     header p { margin: 6px 0 0; color: var(--muted); }
+    .count { margin: 0; font-weight: 600; }
     section { display: grid; gap: 12px; }
     .empty { margin: 24px 0; text-align: center; color: var(--muted); }
   `,
@@ -47,6 +51,8 @@ export class App {
   protected readonly sorted = computed(() =>
     [...this.questions.all()].sort((a, b) => Number(a.answered) - Number(b.answered)),
   );
+
+  protected readonly openCount = computed(() => this.questions.all().filter((q) => !q.answered).length);
 
   constructor() {
     const updateMode = () => this.hostMode.set(location.hash === '#host');
