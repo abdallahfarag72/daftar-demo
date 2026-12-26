@@ -148,7 +148,7 @@ async function runAgent(prompt, { edit, tests, onActivity, onStep }) {
       if (part.type !== 'tool_use') continue;
       const command = part.input.command?.trim();
       const file = part.input.file_path && path.basename(part.input.file_path);
-      if (part.name === 'Bash' && /^(openspec |npm test$)/.test(command)) enqueue(() => onActivity(`$ ${command}`));
+      if (part.name === 'Bash' && /^(openspec [^\n;&|<>$`]+|npm test)$/.test(command)) enqueue(() => onActivity(`$ ${command}`));
       if (['Write', 'Edit'].includes(part.name) && file !== 'tasks.md') enqueue(() => onActivity(`Agent is writing ${file}`));
     }
   };
