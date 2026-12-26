@@ -152,14 +152,14 @@ async function runAgent(prompt, { edit, tests, onActivity, onStep }) {
       if (part.type !== 'tool_use') continue;
       const command = part.input.command?.trim();
       const file = part.input.file_path && path.basename(part.input.file_path);
-      if (part.name === 'Bash' && /^(openspec [^\n;&|<>$`]+|npm test)$/.test(command)) enqueue(() => onActivity(`$ ${command}`));
+      if (part.name === 'Bash' && /^(openspec|npm test|npm run build)( [^\n;&|<>$`]+)?$/.test(command)) enqueue(() => onActivity(`$ ${command}`));
       if (['Write', 'Edit'].includes(part.name) && file !== 'tasks.md') enqueue(() => onActivity(`Agent is writing ${file}`));
     }
   };
   const allowed = ['Skill', 'Read', 'Glob', 'Grep',
     ...edit.map((glob) => `Edit(${rulePath(glob)})`),
     ...['list', 'show', 'status', 'instructions', 'context', 'validate', 'schemas', 'new change'].map((c) => `Bash(openspec ${c} *)`),
-    ...(tests ? ['Bash(npm test)'] : [])];
+    ...(tests ? ['Bash(npm test)', 'Bash(npm test *)', 'Bash(npm run build)'] : [])];
   try {
     await run('claude', [
       '-p',
@@ -230,7 +230,8 @@ async function apply(spec, report) {
   await report('OpenSpec apply: building the approved spec');
   const summary = await runAgent(
     `/openspec-apply-change ${spec.slug}\n\nThe owner approved this change. Complete every task, ticking each one in tasks.md `
-      + 'as soon as it is done. Finish with a two-sentence summary of what changed for users.',
+      + 'as soon as it is done. Run the tests with exactly `npm test` from the project root. '
+      + 'Read files with the Read tool, not the shell. Finish with a two-sentence summary of what changed for users.',
     { edit: [`${CODE_PATH}**`, `${changeDir(spec)}/tasks.md`], tests: true, onActivity: report, onStep: showTasks },
   );
 
