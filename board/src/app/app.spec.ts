@@ -48,6 +48,41 @@ describe('Question board', () => {
     expect(texts('.badge')).toEqual(['Answered']);
   });
 
+  it('orders each group by most votes', async () => {
+    api.questions = [
+      question({ id: '4', body: 'answered, few', answered: true, votes: 1 }),
+      question({ id: '3', body: 'open, few', votes: 2 }),
+      question({ id: '2', body: 'answered, many', answered: true, votes: 9 }),
+      question({ id: '1', body: 'open, many', votes: 5 }),
+    ];
+    await open();
+    expect(texts('.body')).toEqual(['open, many', 'open, few', 'answered, many', 'answered, few']);
+  });
+
+  it('puts the newer question first when votes are equal', async () => {
+    api.questions = [
+      question({ id: '3', body: 'newer', votes: 2 }),
+      question({ id: '2', body: 'older', votes: 2 }),
+      question({ id: '1', body: 'top', votes: 3 }),
+    ];
+    await open();
+    expect(texts('.body')).toEqual(['top', 'newer', 'older']);
+  });
+
+  it('updates counts and order within a few seconds when others vote', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    const newer = question({ id: '2', body: 'newer' });
+    const older = question({ id: '1', body: 'older' });
+    api.questions = [newer, older];
+    await open();
+    expect(texts('.body')).toEqual(['newer', 'older']);
+    api.questions = [newer, { ...older, votes: 1 }];
+    await vi.advanceTimersByTimeAsync(3000);
+    await fixture.whenStable();
+    expect(texts('.body')).toEqual(['older', 'newer']);
+    expect(texts('button.vote')).toEqual(['▲ 1', '▲ 0']);
+  });
+
   it('counts only the open questions', async () => {
     api.questions = [question({ id: '3', answered: true }), question({ id: '2' }), question({ id: '1' })];
     await open();
@@ -146,6 +181,81 @@ describe('Question board', () => {
     await fixture.whenStable();
     expect(page.querySelector('app-ask-form .error')!.textContent).toBe('Please wait a minute before asking again.');
     expect(page.querySelector('textarea')!.value).toBe('Hello?');
+  });
+
+  const voteButton = () => page.querySelector<HTMLButtonElement>('button.vote')!;
+  async function press(element: HTMLButtonElement): Promise<void> {
+    element.click();
+    await fixture.whenStable();
+  }
+
+  it('upvotes a question', async () => {
+    api.questions = [question({ votes: 2 })];
+    await open();
+    expect(voteButton().getAttribute('aria-pressed')).toBe('false');
+    await press(voteButton());
+    expect(api.calls).toEqual([
+      { name: 'set_vote', args: { p_device: expect.any(String), p_question: 'q1', p_voted: true } },
+    ]);
+    expect(voteButton().textContent!.trim()).toBe('▲ 3');
+    expect(voteButton().getAttribute('aria-pressed')).toBe('true');
+    expect(voteButton().getAttribute('aria-label')).toBe('Upvote, 3 votes');
+  });
+
+  it('takes a vote back', async () => {
+    api.questions = [question({ votes: 3, voted: true })];
+    await open();
+    await press(voteButton());
+    expect(api.calls[0].args['p_voted']).toBe(false);
+    expect(voteButton().textContent!.trim()).toBe('▲ 2');
+    expect(voteButton().getAttribute('aria-pressed')).toBe('false');
+  });
+
+  it('still shows the vote after a reload', async () => {
+    api.questions = [question()];
+    await open();
+    await press(voteButton());
+    fixture.destroy();
+    await open();
+    expect(voteButton().textContent!.trim()).toBe('▲ 1');
+    expect(voteButton().getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('shows a count of 0 when there are no votes', async () => {
+    api.questions = [question()];
+    await open();
+    expect(voteButton().textContent!.trim()).toBe('▲ 0');
+  });
+
+  it('shows the count but no vote button on your own question', async () => {
+    api.questions = [question({ mine: true, votes: 1 })];
+    await open();
+    expect(texts('.votes')).toEqual(['▲ 1 vote']);
+    expect(voteButton()).toBeNull();
+  });
+
+  it('keeps the count but stops voting when answered, and allows it again when reopened', async () => {
+    location.hash = '#host';
+    api.isHost.set('token');
+    api.questions = [question({ votes: 4, voted: true, answered: true })];
+    await open();
+    expect(texts('.votes')).toEqual(['▲ 4 votes']);
+    expect(voteButton()).toBeNull();
+    api.questions = [question({ votes: 4, voted: true })];
+    await press(button('Mark as open'));
+    expect(voteButton().textContent!.trim()).toBe('▲ 4');
+    await press(voteButton());
+    expect(voteButton().textContent!.trim()).toBe('▲ 3');
+  });
+
+  it('explains on the question why a vote failed and leaves it unchanged', async () => {
+    api.questions = [question({ votes: 2 })];
+    await open();
+    api.failWith = 'No connection.';
+    await press(voteButton());
+    expect(texts('app-question-card .error')).toEqual(['No connection.']);
+    expect(voteButton().textContent!.trim()).toBe('▲ 2');
+    expect(voteButton().getAttribute('aria-pressed')).toBe('false');
   });
 
   it('hides host actions from the audience', async () => {
