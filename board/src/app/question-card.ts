@@ -1,5 +1,5 @@
 import { DatePipe } from '@angular/common';
-import { Component, computed, inject, input, signal } from '@angular/core';
+import { Component, inject, input, signal } from '@angular/core';
 import { Api } from './api';
 import { Question, Questions } from './questions';
 
@@ -15,19 +15,6 @@ import { Question, Questions } from './questions';
           <span class="badge">Answered</span>
         }
       </p>
-      @if (question().mine || question().answered) {
-        <p class="votes"><span aria-hidden="true">▲ </span>{{ votesLabel() }}</p>
-      } @else {
-        <button
-          type="button"
-          class="vote"
-          [attr.aria-pressed]="question().voted"
-          [attr.aria-label]="'Upvote, ' + votesLabel()"
-          (click)="run(questions.setVote(question(), !question().voted))"
-        >
-          ▲ {{ question().votes }}
-        </button>
-      }
       @if (api.isHost()) {
         <div class="host">
           <button type="button" (click)="run(questions.setAnswered(question(), !question().answered))">
@@ -47,10 +34,7 @@ import { Question, Questions } from './questions';
     .meta { margin: 6px 0 0; color: var(--muted); font-size: .9rem; }
     .answered .body { color: var(--muted); }
     .badge { margin-inline-start: 8px; padding: 2px 10px; border-radius: 99px; background: #dcfce7; color: var(--good); font-weight: 600; }
-    .votes { margin: 12px 0 0; font-weight: 600; }
-    .vote { min-width: 72px; margin-top: 12px; font-weight: 600; }
-    .vote[aria-pressed='true'] { border-color: var(--accent); background: var(--accent); color: #fff; }
-    .host {display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+    .host { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
   `,
 })
 export class QuestionCard {
@@ -58,10 +42,6 @@ export class QuestionCard {
   protected readonly questions = inject(Questions);
   protected readonly error = signal('');
   readonly question = input.required<Question>();
-  protected readonly votesLabel = computed(() => {
-    const votes = this.question().votes;
-    return `${votes} ${votes === 1 ? 'vote' : 'votes'}`;
-  });
 
   protected async run(action: Promise<void>): Promise<void> {
     this.error.set('');

@@ -7,11 +7,6 @@ export interface Question {
   author: string | null;
   created_at: string;
   answered: boolean;
-  /** Asked from this device. */
-  mine: boolean;
-  votes: number;
-  /** This device has voted. */
-  voted: boolean;
 }
 
 /** A random ID for this browser, so people can take part without an account. */
@@ -50,11 +45,6 @@ export class Questions {
 
   async ask(body: string, author: string): Promise<void> {
     await this.api.call('ask_question', { p_device: this.device, p_body: body, p_author: author });
-    await this.refresh();
-  }
-
-  async setVote(question: Question, voted: boolean): Promise<void> {
-    await this.api.call('set_vote', { p_device: this.device, p_question: question.id, p_voted: voted });
     await this.refresh();
   }
 
