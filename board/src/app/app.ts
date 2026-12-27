@@ -47,9 +47,10 @@ export class App {
   protected readonly questions = inject(Questions);
   protected readonly hostMode = signal(location.hash === '#host');
 
-  /** Open questions first, then answered ones. Each group is newest first. */
+  /** Open questions first, then answered ones. Each group has the most votes first, then the newest. */
   protected readonly sorted = computed(() =>
-    [...this.questions.all()].sort((a, b) => Number(a.answered) - Number(b.answered)),
+    // The sort is stable, so equal votes keep the database's newest-first order.
+    [...this.questions.all()].sort((a, b) => Number(a.answered) - Number(b.answered) || b.votes - a.votes),
   );
 
   protected readonly openCount = computed(() => this.questions.all().filter((q) => !q.answered).length);
