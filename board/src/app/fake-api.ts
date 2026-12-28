@@ -17,5 +17,5 @@ export class FakeApi {
 }
 
 export function question(changes: Partial<Question> = {}): Question {
-  return { id: 'q1', body: 'Why specs?', author: 'Mona', created_at: '2026-01-01T10:00:00Z', answered: false, ...changes };
+  return { id: 'q1', body: 'Why specs?', author: 'Mona', created_at: '2026-01-01T10:00:00Z', answered: false, mine: false, votes: 0, voted: false, ...changes };
 }
