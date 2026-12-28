@@ -15,6 +15,15 @@ import { Question, Questions } from './questions';
           <span class="badge">Answered</span>
         }
       </p>
+      <div class="votes">
+        @if (question().mine || question().answered) {
+          <span class="total">{{ question().votes }} {{ question().votes === 1 ? 'vote' : 'votes' }}</span>
+        } @else {
+          <button type="button" [attr.aria-pressed]="question().voted" (click)="run(questions.vote(question(), !question().voted))">
+            {{ question().voted ? 'Upvoted' : 'Upvote' }} · {{ question().votes }}
+          </button>
+        }
+      </div>
       @if (api.isHost()) {
         <div class="host">
           <button type="button" (click)="run(questions.setAnswered(question(), !question().answered))">
@@ -34,7 +43,10 @@ import { Question, Questions } from './questions';
     .meta { margin: 6px 0 0; color: var(--muted); font-size: .9rem; }
     .answered .body { color: var(--muted); }
     .badge { margin-inline-start: 8px; padding: 2px 10px; border-radius: 99px; background: #dcfce7; color: var(--good); font-weight: 600; }
-    .host { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+    .votes { margin-top: 12px; }
+    .total { font-weight: 600; }
+    [aria-pressed='true'] { border-color: var(--accent); background: var(--accent); color: #fff; font-weight: 600; }
+    .host {display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
   `,
 })
 export class QuestionCard {
